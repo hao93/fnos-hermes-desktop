@@ -28,8 +28,10 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 
-REPO = "sfy2022/fnos-hermes-desktop"
-RELEASES_API = f"https://api.github.com/repos/{REPO}/releases/latest"
+REPO = "hao93/fnos-hermes-desktop"
+# 本仓库优先（用户自己的 fork 在这里发版），没有 Release 时回退到上游打包者 ——
+# 接手 fork 的最初一段时间还没有自己的 Release，直接查会 404。
+REPOS = (REPO, "sfy2022/fnos-hermes-desktop")
 HOME = os.environ.get("HERMES_HOME") or "/vol1/@appdata/hermes-desktop"
 CLI = os.path.join(HOME, "skills/fnos-trim/scripts/trim-cli")
 CACHE = os.path.join(HOME, "cache", "update")
@@ -104,27 +106,41 @@ def _http_json(url: str) -> dict:
 
 
 def _fetch_latest(force: bool = False) -> dict:
-    """查最新 release，10 分钟内复用缓存（GitHub 匿名限流 60 次/小时）。"""
+    """查最新 release，10 分钟内复用缓存（GitHub 匿名限流 60 次/小时）。
+
+    先查本仓库（用户自己的 fork，发版在这里），没有再回退到上游打包者 ——
+    fork 刚接手时还没有 Release，直接查会 404，界面显示成「没有发布任何版本」。
+    """
     now = time.time()
     if not force and _meta_cache["data"] and now - _meta_cache["at"] < META_TTL:
         return _meta_cache["data"]
 
-    try:
-        rel = _http_json(RELEASES_API)
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            raise HTTPException(404, "仓库还没有发布任何 Release")
-        if exc.code == 403:
-            raise HTTPException(429, "GitHub API 限流，请稍后再试")
-        raise HTTPException(502, f"查询 GitHub 失败：HTTP {exc.code}")
-    except Exception as exc:  # noqa: BLE001 - 网络异常统一转成可读错误
-        raise HTTPException(502, f"连不上 GitHub：{exc}")
+    rel = None
+    repo = ""
+    last_error = ""
+    for repo in REPOS:
+        try:
+            rel = _http_json(f"https://api.github.com/repos/{repo}/releases/latest")
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                last_error = "仓库还没有发布任何 Release"
+                continue
+            if exc.code == 403:
+                raise HTTPException(429, "GitHub API 限流，请稍后再试")
+            raise HTTPException(502, f"查询 GitHub 失败：HTTP {exc.code}")
+        except Exception as exc:  # noqa: BLE001 - 网络异常统一转成可读错误
+            raise HTTPException(502, f"连不上 GitHub：{exc}")
+
+    if rel is None:
+        raise HTTPException(404, last_error or "仓库还没有发布任何 Release")
 
     assets = rel.get("assets") or []
     fpk = next((a for a in assets if a.get("name", "").endswith(".fpk")), None)
     meta = next((a for a in assets if a.get("name") == "build-info.json"), None)
 
     data = {
+        "repo": repo,
         "tag": rel.get("tag_name", ""),
         "version": (rel.get("tag_name") or "").lstrip("v"),
         "title": rel.get("name") or "",
@@ -221,6 +237,7 @@ def status(refresh: bool = False) -> dict:
         "job": _job_snapshot(),
         "authorized": _authorized(),
         "repo": REPO,
+        "repos": list(REPOS),
         "error": "",
     }
     try:
@@ -230,6 +247,7 @@ def status(refresh: bool = False) -> dict:
         return out
 
     out.update({
+        "repo": latest.get("repo", REPO),
         "latest": latest["version"],
         "tag": latest["tag"],
         "title": latest["title"],
