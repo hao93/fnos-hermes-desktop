@@ -695,6 +695,16 @@ verify_webapp() {
 #
 # 插件放在 HERMES_HOME/plugins/（上游扫描 home/plugins 与 profiles/*/plugins），
 # 不放源码树 —— 源码树在升级时会被覆盖。
+# 记忆 provider（plugins/memory/<name> 的独立化版本）只能装到用户插件目录。
+# 记忆 provider 的发现顺序是「bundled plugins/memory/<name> 优先，其次
+# $HERMES_HOME/plugins/<name>」，把它放进 src/plugins/<name> 会被当成普通
+# bundled 插件再加载一次，而它没有 desktop half，纯属多余且可能重复导入。
+is_memory_provider_dir() {
+    local init="$1/__init__.py"
+    [ -f "${init}" ] || return 1
+    grep -qE "register_memory_provider|MemoryProvider" "${init}" 2>/dev/null
+}
+
 deploy_bundled_plugin() {
     local name="$1"
     local src="${TRIM_APPDEST}/plugins/${name}"
@@ -730,8 +740,16 @@ deploy_bundled_plugin() {
         fi
     fi
 
+    # 记忆 provider 只进用户插件目录：bundled 的 plugins/memory/<name> 优先于
+    # 用户插件，放进 src/plugins/<name> 只会被当成普通 bundled 插件多加载一次。
+    local targets=("${dst_src}" "${dst}")
+    if is_memory_provider_dir "${src}"; then
+        targets=("${dst}")
+        log_msg "插件 ${name} 是记忆 provider，只部署到用户插件目录"
+    fi
+
     local target
-    for target in "${dst_src}" "${dst}"; do
+    for target in "${targets[@]}"; do
         rm -rf "${target}"
         if cp -r "${src}" "${target}" 2>/dev/null; then
             # 只读加载即可：Hermes 设了 PYTHONDONTWRITEBYTECODE=1，不写 __pycache__

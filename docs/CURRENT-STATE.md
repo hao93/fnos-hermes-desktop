@@ -99,6 +99,25 @@ Hermes 会自行重启（Dashboard 重启、`/restart`、改配置后的重启�
 回归用例：`tests/regression/test_status_adopt.py`（真跑 `cmd/main status`，
 不触碰真实 `app.pid`）。
 
+**随包内置的插件**（`app/plugins/`，安装/升级时由 `deploy_bundled_plugins` 复制到
+`$HERMES_HOME/plugins/<name>`，升级重新 clone 源码树后自动补回）：
+
+| 插件 | 说明 |
+|---|---|
+| `app-updater` | 检查 GitHub Releases、下载 fpk 交给应用中心升级 |
+| `fnos-auth` | fnOS OAuth 设备授权 |
+| `byterover` | 记忆 provider，见下 |
+
+`byterover` 是 vendoring：上游 v0.23.6 把它从 `plugins/memory/` 移出，改成插件目录条目
+（`plugin-catalog/byterover.yaml` → `NousResearch/hermes-labs-plugins`）。自动迁移依赖
+GitHub 可达，而本应用每次升级都会重新 clone 源码树，所以把它随包分发：`memory.provider:
+byterover`、`brv_*` 工具、`$HERMES_HOME/byterover` 数据目录全部不变。来源与刷新方式见
+`app/plugins/byterover/VENDOR.md`。
+
+记忆 provider **只部署到用户插件目录**，不进 `src/plugins/`：provider 的发现顺序是
+「bundled `plugins/memory/<name>` 优先，其次 `$HERMES_HOME/plugins/<name>`」，放进源码树
+会被当作普通 bundled 插件重复加载。
+
 ## 常见运行问题
 
 | 现象 | 优先检查 |
