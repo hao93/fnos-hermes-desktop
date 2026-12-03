@@ -113,6 +113,7 @@ Hermes 会自行重启（Dashboard 重启、`/restart`、改配置后的重启�
 ## 相关文档
 
 - [安装与使用](../README.md)
+- [升级清单（同步新上游版本）](UPGRADE.md)
 - [内嵌链路与 adapter](EMBEDDING.md)
 - [包结构与运行期布局](APP-STRUCTURE.md)
 - [历史设计记录](IMPLEMENTATION.md)
