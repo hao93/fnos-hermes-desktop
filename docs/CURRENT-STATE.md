@@ -8,11 +8,14 @@
 | 项 | 值 |
 |---|---|
 | 上游项目 | [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) |
-| 上游最新 Release | `v0.22.7` |
-| 上游 commit | `b200f5bc` |
-| 本仓库 Release | `v0.22.7` |
-| 安装包 | `Hermes-Desktop-fnOS-v0.22.7-b200f5bc.fpk` |
-| 安装包 SHA256 | `3934aba8aa31aaa411fe985392c096dc9e41ef109202f7d4a0b71c3eec2912bb` |
+| 上游最新 Release | `v0.23.6`（2026-12-01） |
+| 本仓库已构建的上游版本 | `v0.23.0` / commit `2bd378ed` |
+| 本仓库 Release | `v0.23.0` |
+| 安装包 | `Hermes-Desktop-fnOS-v0.23.0-2bd378ed.fpk`（SHA256 见 Release 附件） |
+
+> 上游已发布 `v0.23.5` / `v0.23.6`，本仓库尚未重新构建；`sync.yml` 只在
+> `.upstream-release` 与上游最新 Release 不一致时触发构建，需要时手动
+> dispatch `build.yml` 并指定 tag。
 
 **版本策略**：应用版本始终与上游官方 Release 的 tag 一致，不额外递增，不单独维护应用侧版本号。
 
@@ -76,6 +79,26 @@
 - Release 构建成功后记录 `.upstream-release`（tag）和 `.upstream-sha`（commit）。
 - 需要重建已构建版本时，手动运行 `build.yml` 并勾选 `force`。
 
+## 本地补丁（相对上游）
+
+Hermes 会自行重启（Dashboard 重启、`/restart`、改配置后的重启、更新守护），
+替换进程由 detached watcher 拉起，不会回写 `$HERMES_HOME/app.pid`。
+应用中心的 `cmd/main status` 若只认 `app.pid`，就会在服务正常时显示「未启用」。
+
+本仓库用两道防线处理：
+
+| 层 | 位置 | 行为 |
+|---|---|---|
+| 打包层（随 fpk 生效） | `packaging/fpk/cmd/main` → `adopt_live_gateway` | `app.pid` 失效时，用 `gateway.pid` 或端口归属找回真实 PID，并回写 `app.pid`；只采纳 cmdline 含本应用 `$TRIM_PKGVAR` 且带 `gateway` 的进程 |
+| 上游源码（需人工重打） | `docs/patches/0001-gateway-status-sync-app-pid.patch` | `write_pid_file()` 时同步写 `app.pid`，让 PID 文件从源头保持准确 |
+
+`cmd/main` 另外统一用一个 `valid_pid()` 挡掉非正整数 PID：`kill -0 0` 会命中当前
+进程组、`kill -0 -1` 会命中所有可发信号的进程，若 PID 文件被写坏，旧逻辑既会
+误报「运行中」，`stop` 时还可能波及无关进程。
+
+回归用例：`tests/regression/test_status_adopt.py`（真跑 `cmd/main status`，
+不触碰真实 `app.pid`）。
+
 ## 常见运行问题
 
 | 现象 | 优先检查 |
@@ -85,6 +108,7 @@
 | 内嵌登录后回 `/login` | 浏览器是否残留旧的 `hermes_*` Cookie；清除该站点 Cookie 后重试 |
 | 配置改了不生效 | 是否修改了 `@appshare/hermes-desktop/config/config.yaml` 实体文件 |
 | 模型不工作 | 检查安装向导写入的 `model` 段和 `.env` 中的 API Key |
+| 应用中心显示「未启用」但 9120 正常 | `cmd/main status` 是否为本仓库版本（含 `adopt_live_gateway`）；`$HERMES_HOME/gateway.pid` 的 pid 是否为本 home 的 gateway |
 
 ## 相关文档
 

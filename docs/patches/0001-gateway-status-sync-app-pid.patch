@@ -1,0 +1,48 @@
+diff --git a/gateway/status.py b/gateway/status.py
+index 6847fe24343..fb380028287 100644
+--- a/gateway/status.py
++++ b/gateway/status.py
+@@ -1043,6 +1043,35 @@ def _is_gateway_runtime_lock_active_strict(lock_path: Path) -> bool:
+         raise RuntimeError(f"gateway runtime lock probe failed: {exc}") from exc
+ 
+ 
++def _sync_packaging_pid_file() -> None:
++    """Mirror this PID into the packaging's ``app.pid`` when that file already exists.
++
++    A fnOS app package (``/var/apps/<app>/cmd/main status``) decides whether the app is
++    enabled by reading ``$HERMES_HOME/app.pid`` and probing it with ``kill -0``. A Hermes
++    self-restart — dashboard restart, ``/restart``, a config change or the update watcher —
++    spawns the replacement gateway from a detached watcher, so that file keeps the dead
++    PID and the app store reports the app as stopped while the new gateway is serving its
++    port. Mirroring the live PID keeps the launcher truthful.
++
++    No-op unless the packaging created the file: this never creates ``app.pid`` and never
++    replaces a symlink, so a plain (non-packaged) install is unaffected.
++    """
++    try:
++        app_pid_path = _get_pid_path().with_name("app.pid")
++        if app_pid_path.is_symlink() or not app_pid_path.exists():
++            return
++        tmp_path = app_pid_path.with_name(f".app.pid.{os.getpid()}.tmp")
++        try:
++            tmp_path.write_text(str(os.getpid()), encoding="utf-8")
++            os.replace(tmp_path, app_pid_path)
++        except OSError:
++            _unlink_quietly(tmp_path)
++            raise
++    except OSError:
++        # Best effort: the launcher's PID file must never break gateway startup.
++        pass
++
++
+ def write_pid_file() -> None:
+     """Write this process's PID record via O_CREAT|O_EXCL; a racing gateway's FileExistsError
+     propagates for the caller to decide."""
+@@ -1050,6 +1079,7 @@ def write_pid_file() -> None:
+     make_user_dir(path.parent, parents=True, exist_ok=True)
+     _write_json_excl(path, _build_pid_record())
+     _clear_running_pid_cache()
++    _sync_packaging_pid_file()
+ 
+ 
+ def _write_json_excl(path: Path, record: dict[str, Any]) -> None:
