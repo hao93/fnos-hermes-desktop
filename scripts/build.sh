@@ -154,10 +154,47 @@ if [ "${SKIP_BUNDLE:-0}" != "1" ]; then
     inject_bundled_plugins
 fi
 
+# 上游从 v0.23.6 起用 pnpm 构建渲染层，版本钉在 pm/lock.json 的
+# packages.pnpm.version（package.json 的 preinstall 会校验 pnpm/<pin>，
+# 版本不符直接失败），缺 pnpm 时报的是「pnpm is required on PATH」。
+# 这里按上游 pin 安装，CI 与本地走同一条路径，workflow 不用另装工具。
+ensure_pnpm() {
+  local lock="${SRC_DIR}/pm/lock.json"
+  local pin="" have=""
+
+  if [ -f "${lock}" ]; then
+    pin="$(node -e "const l=require('${lock}');process.stdout.write(String(l.packages.pnpm.version))" 2>/dev/null || true)"
+  fi
+  have="$(pnpm --version 2>/dev/null || true)"
+
+  if [ -z "${pin}" ]; then
+    # 老版本上游没有 pm/lock.json，或格式变了：有 pnpm 就继续，没有才装 latest
+    if [ -n "${have}" ]; then
+      log "上游未声明 pnpm pin，沿用 pnpm ${have}"
+      return 0
+    fi
+    log "上游未声明 pnpm pin，安装 pnpm@latest"
+    npm install -g pnpm@latest >>"${WORK_DIR}/pnpm-install.log" 2>&1 \
+      || die "pnpm 安装失败，见 ${WORK_DIR}/pnpm-install.log"
+    return 0
+  fi
+
+  if [ "${have}" = "${pin}" ]; then
+    log "pnpm ${pin} 已就绪（上游 pin）"
+    return 0
+  fi
+
+  log "安装 pnpm ${pin}（上游 ${UPSTREAM_REF} 的 pm/lock.json）"
+  npm install -g "pnpm@${pin}" >>"${WORK_DIR}/pnpm-install.log" 2>&1 \
+    || die "pnpm 安装失败，见 ${WORK_DIR}/pnpm-install.log"
+  log "pnpm $(pnpm --version)"
+}
+
 # ── 2. 构建 Webapp 渲染层 ───────────────────────────────────────────────
 if [ "${SKIP_BUNDLE:-0}" = "1" ] && [ -f "${DIST_WEBAPP}/index.html" ]; then
   log "跳过渲染层构建（复用已有产物）"
 else
+  ensure_pnpm
   log "准备 Node 依赖（跳过 Electron 二进制下载）"
   ( cd "${SRC_DIR}" && node apps/desktop/scripts/build-webapp.mjs --deps-only )
 
