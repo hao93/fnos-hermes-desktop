@@ -137,7 +137,7 @@ def is_allowed_plugin_dist(relative: str) -> bool:
 
 # Binary suffixes never treated as text; native magic is detected separately.
 BINARY_SUFFIXES = {
-    ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".bmp", ".tif",
+    ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".avif", ".bmp", ".tif",
     ".tiff", ".zip", ".gz", ".tgz", ".tar", ".fpk", ".exe", ".dll", ".so",
     ".dylib", ".bin", ".woff", ".woff2", ".ttf", ".otf", ".eot", ".pdf",
     ".pyc", ".pyo", ".class", ".jar", ".7z", ".xz", ".bz2",

@@ -239,6 +239,12 @@ class LayoutCheckerTests(unittest.TestCase):
         self.assertEqual(payload["summary"]["violations"], 0)
         self.assertFalse(payload["template_mode"])
 
+    def test_avif_webapp_asset_is_binary(self) -> None:
+        asset = self.good / "app" / "webapp" / "portrait.avif"
+        asset.write_bytes(b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00avifmif1\xff")
+        result, payload = run_checker(self.good)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_json_output_shape(self) -> None:
         completed, payload = run_checker(self.good)
         self.assertEqual(completed.returncode, 0)
